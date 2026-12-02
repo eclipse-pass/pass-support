@@ -326,6 +326,49 @@ public class NihmsPublicationToSubmission {
     //
     //****************************************************
 
+    /**
+     * Find the Submission of a user for a Publication which the NIHMS record belongs to. This is the Submission
+     * to the NIHMS repository if there is one. Otherwise it is the first Submission which was not submitted yet,
+     * and the NIHMS repository is added to it.
+     *
+     * @return the Submission, {@code null} if the user does not have a suitable Submission for the Publication
+     */
+    private Submission findSubmissionOfPi(String publicationId, String userId, SubmissionDTO submissionDTO)
+        throws IOException {
+        List<Submission> submissions = clientService.findSubmissionsByPublicationAndUserId(publicationId, userId);
+        if (CollectionUtils.isEmpty(submissions)) {
+            return null;
+        }
+
+        // is there already a nihms submission in the system for this publication? if so add to it instead of
+        // making a new one
+        List<Submission> nihmsSubmissions = submissions.stream()
+                .filter(s -> s.getRepositories().stream()
+                        .anyMatch(repo -> nihmsRepositoryId.equals(repo.getId()))).toList();
+
+        if (nihmsSubmissions.size() == 1) {
+            return nihmsSubmissions.get(0);
+        }
+        if (nihmsSubmissions.size() > 1) { //something wrong with the data
+            String msg = String.format(
+                "2 or more submissions, including %s and %s, contain a reference to the NIHMS repository. "
+                + "Only one Submission should contain a reference. Please check the data before "
+                + "reloading the record.", nihmsSubmissions.get(0).getId(), nihmsSubmissions.get(1).getId());
+            throw new RuntimeException(msg);
+        }
+
+        // no existing submission for nihms repo, lets see if we can find an appropriate submission
+        // to add repository to instead of creating a new one. First one found will do
+        Submission submission = submissions.stream().filter(s -> !s.getSubmitted()).findFirst().orElse(null);
+        if (submission != null) {
+            List<Repository> repositories = submission.getRepositories();
+            repositories.add(clientService.readRepository(nihmsRepositoryId));
+            submission.setRepositories(repositories);
+            submissionDTO.setUpdateSubmission(true);
+        }
+        return submission;
+    }
+
     private Submission retrieveOrCreateSubmission(Publication publication, Grant grant, RepositoryCopy repoCopy,
                                                   NihmsPublication pub, SubmissionDTO submissionDTO)
         throws IOException {
@@ -333,44 +376,11 @@ public class NihmsPublicationToSubmission {
         NihmsStatus nihmsStatus = pub.getNihmsStatus();
         String submissionDate = pub.getSubmissionDate();
         boolean hasRepoCopy = repoCopy != null;
-        Submission submission = null;
         String grantId = grant.getId();
 
         //no point in doing this unless there was previously a publication - no publication, no existing submission!
-        if (publicationId != null) {
-            List<Submission> submissions = clientService.findSubmissionsByPublicationAndUserId(publicationId,
-                                                                                               grant.getPi().getId());
-            if (CollectionUtils.isNotEmpty(submissions)) {
-                // is there already a nihms submission in the system for this publication? if so add to it instead of
-                // making a new one
-                List<Submission> nihmsSubmissions = submissions.stream()
-                        .filter(s -> s.getRepositories().stream()
-                                .anyMatch(repo -> nihmsRepositoryId.equals(repo.getId()))).toList();
-
-                if (nihmsSubmissions.size() == 1) {
-                    submission = nihmsSubmissions.get(0);
-                } else if (nihmsSubmissions.size() > 1) { //something wrong with the data
-                    String msg = String.format(
-                        "2 or more submissions, including %s and %s, contain a reference to the NIHMS repository. "
-                        + "Only one Submission should contain a reference. Please check the data before "
-                        + "reloading the record.", nihmsSubmissions.get(0).getId(), nihmsSubmissions.get(1).getId());
-                    throw new RuntimeException(msg);
-                }
-
-                // no existing submission for nihms repo, lets see if we can find an appropriate submission
-                // to add repository to instead of creating a new one. First one found will do
-                if (submission == null) {
-                    submission = submissions.stream().filter(s -> !s.getSubmitted()).findFirst().orElse(null);
-                    if (submission != null) {
-                        List<Repository> repositories = submission.getRepositories();
-                        repositories.add(clientService.readRepository(nihmsRepositoryId));
-                        submission.setRepositories(repositories);
-                        submissionDTO.setUpdateSubmission(true);
-                    }
-                }
-
-            }
-        }
+        Submission submission = publicationId == null ? null
+            : findSubmissionOfPi(publicationId, grant.getPi().getId(), submissionDTO);
 
         // the record matched a Deposit made through PASS, but its Submission was not submitted by the PI of the grant
         if (submission == null && submissionDTO.getDeposit() != null) {

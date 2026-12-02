@@ -117,9 +117,9 @@ public class NihmsHarvester {
         LocalDate end = today.plusDays(1);
 
         List<DateRange> batches = new ArrayList<>();
-        for (int covered = 0; covered < months; covered += batchMonths) {
-            boolean last = covered + batchMonths >= months;
-            batches.add(new DateRange(start.plusMonths(covered), last ? end : start.plusMonths(covered + batchMonths)));
+        for (long covered = 0; covered < months; covered += batchMonths) {
+            long next = covered + batchMonths;
+            batches.add(new DateRange(start.plusMonths(covered), next >= months ? end : start.plusMonths(next)));
         }
         return batches;
     }

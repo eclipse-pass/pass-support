@@ -118,27 +118,38 @@ public class NihmsLoginService {
 
         boolean credentialsSent = false;
         for (int hop = 0; hop < MAX_HOPS; hop++) {
-            if (page.url.host().equals(nihms.host())) {
-                if (page.document.getElementById(LOGIN_ROUTES_ELEMENT_ID) != null) {
-                    throw new NihmsLoginException("NIHMS returned to its login page, the login did not complete");
-                }
+            if (isLoggedIn(page, nihms)) {
                 LOG.info("Logged in to NIHMS");
                 return;
             }
 
             FormElement form = selectForm(page.document);
-            if (form != null && isCredentialForm(form)) {
-                if (credentialsSent) {
-                    throw new NihmsLoginException("The NIHMS login user or password was not accepted at "
-                        + describe(page));
-                }
+            if (form == null) {
+                page = followRedirect(page);
+            } else if (!isCredentialForm(form)) {
+                page = submit(form, page);
+            } else if (!credentialsSent) {
                 credentialsSent = true;
                 page = submitCredentials(form, page);
             } else {
-                page = form != null ? submit(form, page) : followRedirect(page);
+                throw new NihmsLoginException("The NIHMS login user or password was not accepted at "
+                    + describe(page));
             }
         }
         throw new NihmsLoginException("NIHMS login did not complete after " + MAX_HOPS + " pages");
+    }
+
+    /**
+     * The login is complete when the sign-in services hand the browser back to NIHMS.
+     */
+    private static boolean isLoggedIn(Page page, HttpUrl nihms) {
+        if (!page.url.host().equals(nihms.host())) {
+            return false;
+        }
+        if (page.document.getElementById(LOGIN_ROUTES_ELEMENT_ID) != null) {
+            throw new NihmsLoginException("NIHMS returned to its login page, the login did not complete");
+        }
+        return true;
     }
 
     private HttpUrl eraRoute(Page loginPage) {
