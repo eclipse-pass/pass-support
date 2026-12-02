@@ -122,6 +122,16 @@ public class NihmsHarvesterTest {
                 + "</form></body></html>")));
         signIn.stubFor(post(urlEqualTo("/saml"))
             .withFormParam("SAMLResponse", equalTo("abc+/="))
+            .willReturn(redirect("/signedin")));
+
+        // a page that a browser leaves with JavaScript, as the NCBI sign-in does after a successful login
+        signIn.stubFor(get(urlEqualTo("/signedin")).willReturn(html(
+            "<html><head><script type=\"text/javascript\"><!--\n"
+            + "function rdr() {\nwindow.location.replace(\"" + signInUrl + "/logincheck?back=1\");\n}\n"
+            + "// -->\n</script></head><body onload=\"javascript:rdr();\">"
+            + "<noscript>Click <a href='" + signInUrl + "/logincheck?back=1'>here</a> to continue.</noscript>"
+            + "</body></html>")));
+        signIn.stubFor(get(urlEqualTo("/logincheck?back=1"))
             .willReturn(redirect(nihmsUrl + "/id/login/?auth_id=era")));
     }
 
@@ -141,6 +151,18 @@ public class NihmsHarvesterTest {
         signIn.verify(1, postRequestedFor(urlEqualTo("/siteminderagent/forms/login.fcc")));
         // the form on the NIH Login page that is not the sign-in form is never submitted
         signIn.verify(0, getRequestedFor(urlPathEqualTo("/other")));
+    }
+
+    @Test
+    public void testLoginFollowsLocationSetByScript() throws IOException {
+        signIn.stubFor(get(urlEqualTo("/signedin")).willReturn(html(
+            "<html><head><script>window.location.href = '/logincheck?back=1';</script></head>"
+            + "<body></body></html>")));
+
+        Path csv = newHarvester(USER, PASSWORD).harvest(LocalDate.of(2026, 1, 1), LocalDate.of(2026, 2, 1));
+
+        assertEquals(CSV, Files.readString(csv));
+        signIn.verify(getRequestedFor(urlEqualTo("/logincheck?back=1")));
     }
 
     @Test

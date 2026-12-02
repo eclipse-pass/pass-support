@@ -68,6 +68,9 @@ public class NihmsLoginService {
 
     private static final Pattern META_REFRESH_URL = Pattern.compile("(?i)url\\s*=\\s*['\"]?([^'\"]+)");
 
+    private static final Pattern SCRIPT_LOCATION_URL =
+        Pattern.compile("location(?:\\.href\\s*=|\\.(?:replace|assign)\\s*\\()\\s*['\"]([^'\"]+)['\"]");
+
     private final NihmsHttpClient httpClient;
     private final String loginUrl;
     private final String credentialFormAction;
@@ -123,11 +126,11 @@ public class NihmsLoginService {
 
             FormElement form = selectForm(page.document);
             if (form == null) {
-                HttpUrl refresh = metaRefresh(page);
-                if (refresh == null) {
+                HttpUrl next = scriptedRedirect(page);
+                if (next == null) {
                     throw new NihmsLoginException("Unexpected page during NIHMS login: " + describe(page));
                 }
-                page = get(refresh);
+                page = get(next);
             } else if (isCredentialForm(form)) {
                 if (credentialsSent) {
                     throw new NihmsLoginException("The NIHMS login user or password was not accepted at "
@@ -207,13 +210,29 @@ public class NihmsLoginService {
         return execute(request.header("Referer", page.url.toString()).build());
     }
 
-    private static HttpUrl metaRefresh(Page page) {
+    /**
+     * Where a page without a form sends the browser: a meta refresh, the link a page offers to browsers without
+     * JavaScript, or a location set by a script. NCBI ends its sign-in with a page of the last two kinds.
+     */
+    private static HttpUrl scriptedRedirect(Page page) {
         Element meta = page.document.selectFirst("meta[http-equiv=refresh]");
-        if (meta == null) {
-            return null;
+        if (meta != null) {
+            Matcher matcher = META_REFRESH_URL.matcher(meta.attr("content"));
+            if (matcher.find()) {
+                return page.url.resolve(matcher.group(1).trim());
+            }
         }
-        Matcher matcher = META_REFRESH_URL.matcher(meta.attr("content"));
-        return matcher.find() ? page.url.resolve(matcher.group(1).trim()) : null;
+        Element link = page.document.selectFirst("noscript a[href]");
+        if (link != null) {
+            return page.url.resolve(link.attr("href"));
+        }
+        for (Element script : page.document.select("script")) {
+            Matcher matcher = SCRIPT_LOCATION_URL.matcher(script.data());
+            if (matcher.find()) {
+                return page.url.resolve(matcher.group(1));
+            }
+        }
+        return null;
     }
 
     private Page get(HttpUrl url) throws IOException {
