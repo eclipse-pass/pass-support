@@ -64,6 +64,8 @@ public class NihmsLoginService {
     /** Name of the user name field in the NIH Login form. */
     static final String USER_FIELD = "USER";
 
+    private static final String ACTION_ATTRIBUTE = "action";
+
     private static final int MAX_HOPS = 25;
 
     private static final Pattern META_REFRESH_URL = Pattern.compile("(?i)url\\s*=\\s*['\"]?([^'\"]+)");
@@ -125,13 +127,7 @@ public class NihmsLoginService {
             }
 
             FormElement form = selectForm(page.document);
-            if (form == null) {
-                HttpUrl next = scriptedRedirect(page);
-                if (next == null) {
-                    throw new NihmsLoginException("Unexpected page during NIHMS login: " + describe(page));
-                }
-                page = get(next);
-            } else if (isCredentialForm(form)) {
+            if (form != null && isCredentialForm(form)) {
                 if (credentialsSent) {
                     throw new NihmsLoginException("The NIHMS login user or password was not accepted at "
                         + describe(page));
@@ -139,7 +135,7 @@ public class NihmsLoginService {
                 credentialsSent = true;
                 page = submitCredentials(form, page);
             } else {
-                page = submit(form, page);
+                page = form != null ? submit(form, page) : followRedirect(page);
             }
         }
         throw new NihmsLoginException("NIHMS login did not complete after " + MAX_HOPS + " pages");
@@ -182,18 +178,21 @@ public class NihmsLoginService {
         }
         userField.val(user);
         form.selectFirst("input[type=password]").val(password);
-        if (!form.hasAttr("action")) {
-            form.attr("action", credentialFormAction);
+        if (!form.hasAttr(ACTION_ATTRIBUTE)) {
+            form.attr(ACTION_ATTRIBUTE, credentialFormAction);
         }
         LOG.info("Sending NIHMS login credentials to {}", page.url.host());
         return submit(form, page);
     }
 
     private Page submit(FormElement form, Page page) throws IOException {
-        String action = form.attr("action");
-        HttpUrl target = StringUtils.isBlank(action) ? page.url : page.url.resolve(action);
-        if (target == null) {
-            throw new NihmsLoginException("Cannot follow the form at " + describe(page));
+        HttpUrl target = page.url;
+        String action = form.attr(ACTION_ATTRIBUTE);
+        if (StringUtils.isNotBlank(action)) {
+            target = page.url.resolve(action);
+            if (target == null) {
+                throw new NihmsLoginException("Cannot follow the form at " + describe(page));
+            }
         }
         List<Connection.KeyVal> data = form.formData();
 
@@ -208,6 +207,14 @@ public class NihmsLoginService {
             request.url(url.build());
         }
         return execute(request.header("Referer", page.url.toString()).build());
+    }
+
+    private Page followRedirect(Page page) throws IOException {
+        HttpUrl next = scriptedRedirect(page);
+        if (next == null) {
+            throw new NihmsLoginException("Unexpected page during NIHMS login: " + describe(page));
+        }
+        return get(next);
     }
 
     /**

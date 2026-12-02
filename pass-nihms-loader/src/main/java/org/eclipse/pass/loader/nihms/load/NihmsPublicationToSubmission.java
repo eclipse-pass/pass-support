@@ -114,10 +114,10 @@ public class NihmsPublicationToSubmission {
         Publication publication = retrieveOrCreatePublication(pub, submissionDTO);
         submissionDTO.setPublication(publication);
 
-        RepositoryCopy repoCopy = retrieveOrCreateRepositoryCopy(pub, publication.getId(), submissionDTO);
+        RepositoryCopy repoCopy = retrieveOrCreateRepositoryCopy(pub, publication, submissionDTO);
         submissionDTO.setRepositoryCopy(repoCopy);
 
-        Submission submission = retrieveOrCreateSubmission(publication.getId(), grant, repoCopy, pub, submissionDTO);
+        Submission submission = retrieveOrCreateSubmission(publication, grant, repoCopy, pub, submissionDTO);
         submissionDTO.setSubmission(submission);
 
         return submissionDTO;
@@ -152,8 +152,7 @@ public class NihmsPublicationToSubmission {
                     case COMPLETE:
                         deposit.setDepositStatus(DepositStatus.ACCEPTED);
                         break;
-                    case AWAITING_USER:
-                    case IN_PROCESS:
+                    case AWAITING_USER, IN_PROCESS:
                         deposit.setDepositStatus(DepositStatus.SUBMITTED);
                         break;
                     case REMOVED:
@@ -245,9 +244,10 @@ public class NihmsPublicationToSubmission {
     //
     //****************************************************
 
-    private RepositoryCopy retrieveOrCreateRepositoryCopy(NihmsPublication pub, String publicationId,
+    private RepositoryCopy retrieveOrCreateRepositoryCopy(NihmsPublication pub, Publication publication,
                                                           SubmissionDTO submissionDTO)
             throws IOException {
+        String publicationId = publication.getId();
         RepositoryCopy repoCopy = null;
         if (publicationId != null) {
             repoCopy = clientService.findNihmsRepositoryCopyForPubId(publicationId);
@@ -255,7 +255,7 @@ public class NihmsPublicationToSubmission {
         if (repoCopy == null) {
             //a manuscript removed from NIHMS processing never becomes a copy in the repository
             if (pub.getNihmsStatus() != NihmsStatus.REMOVED) {
-                repoCopy = initiateNewRepositoryCopy(pub, publicationId);
+                repoCopy = initiateNewRepositoryCopy(pub, publication);
                 submissionDTO.setUpdateRepositoryCopy(true);
             }
         } else {
@@ -287,11 +287,12 @@ public class NihmsPublicationToSubmission {
         return repoCopy;
     }
 
-    private RepositoryCopy initiateNewRepositoryCopy(NihmsPublication pub, String publicationId) throws IOException {
+    private RepositoryCopy initiateNewRepositoryCopy(NihmsPublication pub, Publication publication)
+        throws IOException {
         RepositoryCopy repositoryCopy = new RepositoryCopy();
         LOG.info("NIHMS RepositoryCopy record needed for PMID {} and NIHMS ID {}, initiating new RepositoryCopy record",
                  pub.getPmid(), pub.getRawNihmsId());
-        repositoryCopy.setPublication((clientService.readPublication(publicationId)));
+        repositoryCopy.setPublication(publication);
         repositoryCopy.setCopyStatus(calcRepoCopyStatus(pub, null, stalledDays));
         repositoryCopy.setRepository(clientService.readRepository(nihmsRepositoryId));
 
@@ -325,9 +326,10 @@ public class NihmsPublicationToSubmission {
     //
     //****************************************************
 
-    private Submission retrieveOrCreateSubmission(String publicationId, Grant grant, RepositoryCopy repoCopy,
+    private Submission retrieveOrCreateSubmission(Publication publication, Grant grant, RepositoryCopy repoCopy,
                                                   NihmsPublication pub, SubmissionDTO submissionDTO)
         throws IOException {
+        String publicationId = publication.getId();
         NihmsStatus nihmsStatus = pub.getNihmsStatus();
         String submissionDate = pub.getSubmissionDate();
         boolean hasRepoCopy = repoCopy != null;
@@ -379,7 +381,7 @@ public class NihmsPublicationToSubmission {
             if (nihmsStatus == NihmsStatus.REMOVED) {
                 throw new NihmsRowSkippedException("Removed from NIHMS processing and no Submission in PASS");
             }
-            submission = initiateNewSubmission(grant, publicationId);
+            submission = initiateNewSubmission(grant, publication);
             submissionDTO.setUpdateSubmission(true);
         }
 
@@ -387,7 +389,8 @@ public class NihmsPublicationToSubmission {
         // repoCopy, but the submission is not marked as submitted, set it as submitted and use the NIHMS submission
         // date as submitted date.  When a submission is set to submitted by this transform process, it becomes
         // Source.OTHER regardless of where it started
-        if (submission.getRepositories().size() == 1 && hasRepoCopy && !submission.getSubmitted()) {
+        if (submission.getRepositories().size() == 1 && hasRepoCopy
+            && !Boolean.TRUE.equals(submission.getSubmitted())) {
             submission.setSubmitted(true);
             submission.setSource(Source.OTHER);
             // in the absence of an alternative submittedDate, use the submission date from NIHMS data
@@ -425,11 +428,10 @@ public class NihmsPublicationToSubmission {
         return LocalDate.parse(date, NIHMS_CSV_DATE_FORMAT).atStartOfDay(ZoneId.of("UTC"));
     }
 
-    private Submission initiateNewSubmission(Grant grant, String publicationId) throws IOException {
+    private Submission initiateNewSubmission(Grant grant, Publication publication) throws IOException {
         LOG.info("No Submission to Repository {} found for Grant {}", nihmsRepositoryId, grant.getId());
         Submission submission = new Submission();
 
-        Publication publication = clientService.readPublication(publicationId);
         submission.setPublication(publication);
 
         List<Repository> repositories = new ArrayList<>();

@@ -68,8 +68,8 @@ public class NihmsPublication {
         this.nihmsStatus = nihmsStatus;
         this.pmid = StringUtils.trimToNull(pmid);
         this.grantNumber = grantNumber.trim();
-        this.nihmsId = addPrefix(nihmsId, NIHMSID_PREFIX);
-        this.pmcId = addPrefix(pmcId, PMCID_PREFIX);
+        this.nihmsId = addPrefix(nihmsId.trim(), NIHMSID_PREFIX);
+        this.pmcId = StringUtils.isBlank(pmcId) ? null : addPrefix(pmcId.trim(), PMCID_PREFIX);
         this.submissionDate = StringUtils.trimToNull(submissionDate);
         this.initialApprovalDate = StringUtils.trimToNull(initialApprovalDate);
         this.taggingCompleteDate = StringUtils.trimToNull(taggingCompleteDate);
@@ -78,11 +78,7 @@ public class NihmsPublication {
     }
 
     private static String addPrefix(String id, String prefix) {
-        String trimmed = StringUtils.trimToNull(id);
-        if (trimmed != null && !trimmed.startsWith(prefix)) {
-            return prefix + trimmed;
-        }
-        return trimmed;
+        return id.startsWith(prefix) ? id : prefix + id;
     }
 
     /**

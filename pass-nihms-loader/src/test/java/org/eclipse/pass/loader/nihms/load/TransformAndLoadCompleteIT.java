@@ -591,7 +591,7 @@ public class TransformAndLoadCompleteIT extends NihmsSubmissionEtlITBase {
     }
 
     private Submission newSubmission1(Grant grant, User user, Publication pub, boolean submitted,
-                                      SubmissionStatus status) throws IOException {
+                                      SubmissionStatus status) {
         Submission submission1 = new Submission();
 
         submission1.setGrants(List.of(grant));
