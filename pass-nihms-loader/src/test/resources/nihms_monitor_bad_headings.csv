@@ -1,0 +1,2 @@
+wrong,PMID,PMCID,manuscript-title,current-status,days-in-current-status,journal,submission-date,initial-approval-date,tagging-completion-date,final-approval-date,months-in-specified-embargo,grnt,article-publication-date,ship-to-pmc-date,bulk-submission-id,pubmed-date,pmc-publish-date
+678678,12345678,3453453,A title made up to test with,Available in PMC,12,Great Papers,2016-04-04 10:11:12,2016-04-05 08:00:00,2016-04-12 09:30:00,2016-04-12 17:45:00,0,A12 BC000001,2016-04-13 06:02:52,2016-04-12 20:00:00,,2016-04-01,2016-04-01
