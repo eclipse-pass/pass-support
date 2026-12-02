@@ -45,7 +45,7 @@ public class NihmsLoaderCLITest {
     public void testLoadFileWithoutHarvest() throws IOException {
         // GIVEN/WHEN
         // THEN
-        verify(nihmsHarvester, never()).harvest(anyInt());
+        verify(nihmsHarvester, never()).harvest(anyInt(), anyInt());
         verify(nihmsTransformLoadService).transformAndLoadFile(Path.of("some/nihms_monitor.csv"));
     }
 

@@ -26,6 +26,7 @@ import static org.mockito.Mockito.when;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 
 import org.eclipse.pass.loader.nihms.harvest.NihmsHarvester;
 import org.eclipse.pass.loader.nihms.load.NihmsTransformLoadService;
@@ -39,32 +40,36 @@ import org.mockito.InOrder;
 public class NihmsLoaderCLIRunnerTest {
 
     @Test
-    public void testHarvestThenLoad(@TempDir Path tempDir) throws IOException {
-        Path downloaded = Files.createFile(tempDir.resolve("nihms_monitor_20260101000000.csv"));
+    public void testHarvestThenLoadEachBatch(@TempDir Path tempDir) throws IOException {
+        Path older = Files.createFile(tempDir.resolve("nihms_monitor_older.csv"));
+        Path newer = Files.createFile(tempDir.resolve("nihms_monitor_newer.csv"));
         NihmsHarvester harvester = mock(NihmsHarvester.class);
         NihmsTransformLoadService service = mock(NihmsTransformLoadService.class);
-        when(harvester.harvest(6)).thenReturn(downloaded);
+        when(harvester.harvest(6, 4)).thenReturn(List.of(older, newer));
 
-        new NihmsLoaderCLIRunner(harvester, service, 3).run("--harvestMonths", "6");
+        new NihmsLoaderCLIRunner(harvester, service, 3, 2).run("--harvestMonths", "6", "--batchMonths", "4");
 
         InOrder inOrder = inOrder(harvester, service);
-        inOrder.verify(harvester).harvest(6);
-        inOrder.verify(service).transformAndLoadFile(downloaded);
-        assertFalse(Files.exists(downloaded));
-        assertTrue(Files.exists(tempDir.resolve("nihms_monitor_20260101000000.csv.done")));
+        inOrder.verify(harvester).harvest(6, 4);
+        inOrder.verify(service).transformAndLoadFile(older);
+        inOrder.verify(service).transformAndLoadFile(newer);
+        assertFalse(Files.exists(older));
+        assertFalse(Files.exists(newer));
+        assertTrue(Files.exists(tempDir.resolve("nihms_monitor_older.csv.done")));
+        assertTrue(Files.exists(tempDir.resolve("nihms_monitor_newer.csv.done")));
     }
 
     @Test
-    public void testDefaultHarvestMonths(@TempDir Path tempDir) throws IOException {
-        Path downloaded = Files.createFile(tempDir.resolve("nihms_monitor_20260101000000.csv"));
+    public void testDefaultHarvestAndBatchMonths(@TempDir Path tempDir) throws IOException {
+        Path downloaded = Files.createFile(tempDir.resolve("nihms_monitor.csv"));
         NihmsHarvester harvester = mock(NihmsHarvester.class);
         NihmsTransformLoadService service = mock(NihmsTransformLoadService.class);
-        when(harvester.harvest(3)).thenReturn(downloaded);
+        when(harvester.harvest(3, 2)).thenReturn(List.of(downloaded));
 
-        new NihmsLoaderCLIRunner(harvester, service, 3).run();
+        new NihmsLoaderCLIRunner(harvester, service, 3, 2).run();
 
         InOrder inOrder = inOrder(harvester, service);
-        inOrder.verify(harvester).harvest(3);
+        inOrder.verify(harvester).harvest(3, 2);
         inOrder.verify(service).transformAndLoadFile(downloaded);
     }
 

@@ -54,6 +54,11 @@ public class NihmsLoaderCLIRunner implements CommandLineRunner {
             "Defaults to the nihmsetl.harvest.months property.")
     private Integer harvestMonths;
 
+    @Option(name = "-b", aliases = {"-batchMonths", "--batchMonths"},
+        usage = "The most months of NIHMS activity to download in one request. The months to harvest are " +
+            "downloaded and loaded in batches of this size. Defaults to the nihmsetl.harvest.batch-months property.")
+    private Integer batchMonths;
+
     @Option(name = "-f", aliases = {"-file", "--file"},
         usage = "Path of a CSV file previously downloaded from the NIHMS institutional monitor. " +
             "When set, nothing is downloaded from NIHMS and this file is loaded instead.")
@@ -62,13 +67,16 @@ public class NihmsLoaderCLIRunner implements CommandLineRunner {
     private final NihmsHarvester nihmsHarvester;
     private final NihmsTransformLoadService nihmsTransformLoadService;
     private final int defaultHarvestMonths;
+    private final int defaultBatchMonths;
 
     public NihmsLoaderCLIRunner(NihmsHarvester nihmsHarvester,
                                 NihmsTransformLoadService nihmsTransformLoadService,
-                                @Value("${nihmsetl.harvest.months}") int defaultHarvestMonths) {
+                                @Value("${nihmsetl.harvest.months}") int defaultHarvestMonths,
+                                @Value("${nihmsetl.harvest.batch-months}") int defaultBatchMonths) {
         this.nihmsHarvester = nihmsHarvester;
         this.nihmsTransformLoadService = nihmsTransformLoadService;
         this.defaultHarvestMonths = defaultHarvestMonths;
+        this.defaultBatchMonths = defaultBatchMonths;
     }
 
     @Override
@@ -87,12 +95,18 @@ public class NihmsLoaderCLIRunner implements CommandLineRunner {
                 nihmsTransformLoadService.transformAndLoadFile(this.file.toPath());
             } else {
                 int months = this.harvestMonths != null ? this.harvestMonths : defaultHarvestMonths;
+                int batch = this.batchMonths != null ? this.batchMonths : defaultBatchMonths;
                 if (months < 1) {
                     throw new CmdLineException(parser, "harvestMonths must be at least 1", null);
                 }
-                Path downloaded = nihmsHarvester.harvest(months);
-                nihmsTransformLoadService.transformAndLoadFile(downloaded);
-                Files.move(downloaded, downloaded.resolveSibling(downloaded.getFileName() + DONE_SUFFIX));
+                if (batch < 1) {
+                    throw new CmdLineException(parser, "batchMonths must be at least 1", null);
+                }
+                // oldest activity first, so that the newest data of a manuscript is loaded last
+                for (Path downloaded : nihmsHarvester.harvest(months, batch)) {
+                    nihmsTransformLoadService.transformAndLoadFile(downloaded);
+                    Files.move(downloaded, downloaded.resolveSibling(downloaded.getFileName() + DONE_SUFFIX));
+                }
             }
         } catch (CmdLineException e) {
             System.err.println(e.getMessage());

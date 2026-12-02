@@ -35,6 +35,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.LocalDate;
+import java.util.List;
 
 import com.github.tomakehurst.wiremock.client.ResponseDefinitionBuilder;
 import com.github.tomakehurst.wiremock.junit5.WireMockExtension;
@@ -143,7 +144,7 @@ public class NihmsHarvesterTest {
 
         assertEquals(CSV, Files.readString(csv));
         assertEquals(dataDir, csv.getParent());
-        assertTrue(csv.getFileName().toString().matches("nihms_monitor_\\d{14}\\.csv"));
+        assertTrue(csv.getFileName().toString().matches("nihms_monitor_2026-11-01_2026-12-02_\\d{14}\\.csv"));
 
         nihms.verify(getRequestedFor(urlEqualTo(
             "/api/institution/manuscript/?format=csv&activity_after=2026-11-01&activity_before=2026-12-02"))
@@ -166,23 +167,56 @@ public class NihmsHarvesterTest {
     }
 
     @Test
-    public void testHarvestMonths() throws IOException {
+    public void testHarvestInBatches() throws IOException {
         NihmsHarvester harvester = newHarvester(USER, PASSWORD);
+        LocalDate today = LocalDate.now();
 
-        harvester.harvest(2);
+        List<Path> files = harvester.harvest(3, 2);
+
+        assertEquals(2, files.size());
+        assertEquals(2, files.stream().distinct().count());
+        for (Path file : files) {
+            assertEquals(CSV, Files.readString(file));
+        }
+        // the batch with the oldest activity is first
+        assertTrue(files.get(0).getFileName().toString().startsWith("nihms_monitor_" + today.minusMonths(3) + "_"));
 
         nihms.verify(getRequestedFor(urlPathEqualTo("/api/institution/manuscript/"))
             .withQueryParam("format", equalTo("csv"))
-            .withQueryParam("activity_after", equalTo(LocalDate.now().minusMonths(2).toString()))
-            .withQueryParam("activity_before", equalTo(LocalDate.now().plusDays(1).toString())));
+            .withQueryParam("activity_after", equalTo(today.minusMonths(3).toString()))
+            .withQueryParam("activity_before", equalTo(today.minusMonths(3).plusMonths(2).toString())));
+        nihms.verify(getRequestedFor(urlPathEqualTo("/api/institution/manuscript/"))
+            .withQueryParam("activity_after", equalTo(today.minusMonths(3).plusMonths(2).toString()))
+            .withQueryParam("activity_before", equalTo(today.plusDays(1).toString())));
+        // one login for all of the batches
+        signIn.verify(1, postRequestedFor(urlEqualTo("/siteminderagent/forms/login.fcc")));
+    }
+
+    @Test
+    public void testBatches() {
+        LocalDate today = LocalDate.of(2026, 12, 2);
+
+        assertEquals(List.of(new NihmsHarvester.DateRange(LocalDate.of(2026, 9, 2), LocalDate.of(2026, 11, 2)),
+                             new NihmsHarvester.DateRange(LocalDate.of(2026, 11, 2), LocalDate.of(2026, 12, 3))),
+            NihmsHarvester.batches(today, 3, 2));
+        assertEquals(List.of(new NihmsHarvester.DateRange(LocalDate.of(2026, 8, 2), LocalDate.of(2026, 10, 2)),
+                             new NihmsHarvester.DateRange(LocalDate.of(2026, 10, 2), LocalDate.of(2026, 12, 3))),
+            NihmsHarvester.batches(today, 4, 2));
+        // a batch size larger than the period is one batch
+        assertEquals(List.of(new NihmsHarvester.DateRange(LocalDate.of(2026, 11, 2), LocalDate.of(2026, 12, 3))),
+            NihmsHarvester.batches(today, 1, 2));
+        assertEquals(3, NihmsHarvester.batches(today, 3, 1).size());
+
+        assertThrows(IllegalArgumentException.class, () -> NihmsHarvester.batches(today, 0, 2));
+        assertThrows(IllegalArgumentException.class, () -> NihmsHarvester.batches(today, 3, 0));
     }
 
     @Test
     public void testEachHarvestStartsNewSession() throws IOException {
         NihmsHarvester harvester = newHarvester(USER, PASSWORD);
 
-        harvester.harvest(1);
-        harvester.harvest(1);
+        harvester.harvest(1, 2);
+        harvester.harvest(1, 2);
 
         signIn.verify(2, postRequestedFor(urlEqualTo("/siteminderagent/forms/login.fcc")));
         nihms.verify(2, getRequestedFor(urlEqualTo("/login/")).withHeader("Cookie", absent()));
@@ -192,7 +226,7 @@ public class NihmsHarvesterTest {
     public void testWrongPassword() {
         NihmsHarvester harvester = newHarvester(USER, "wrong");
 
-        NihmsLoginException ex = assertThrows(NihmsLoginException.class, () -> harvester.harvest(1));
+        NihmsLoginException ex = assertThrows(NihmsLoginException.class, () -> harvester.harvest(1, 2));
 
         assertTrue(ex.getMessage().contains("not accepted"));
         assertFalse(ex.getMessage().contains("wrong"));
@@ -205,7 +239,7 @@ public class NihmsHarvesterTest {
     public void testMissingCredentials() {
         NihmsHarvester harvester = newHarvester(USER, " ");
 
-        assertThrows(NihmsLoginException.class, () -> harvester.harvest(1));
+        assertThrows(NihmsLoginException.class, () -> harvester.harvest(1, 2));
 
         nihms.verify(0, getRequestedFor(urlEqualTo("/login/")));
     }
@@ -217,7 +251,7 @@ public class NihmsHarvesterTest {
             "<html><head><title>Enter your one-time code</title></head><body><div>code</div></body></html>")));
         NihmsHarvester harvester = newHarvester(USER, PASSWORD);
 
-        NihmsLoginException ex = assertThrows(NihmsLoginException.class, () -> harvester.harvest(1));
+        NihmsLoginException ex = assertThrows(NihmsLoginException.class, () -> harvester.harvest(1, 2));
 
         assertTrue(ex.getMessage().contains("Enter your one-time code"));
         nihms.verify(0, getRequestedFor(urlPathEqualTo("/api/institution/manuscript/")));
@@ -228,7 +262,7 @@ public class NihmsHarvesterTest {
         signIn.stubFor(get(urlEqualTo("/forms/login.aspx")).willReturn(aResponse().withStatus(503)));
         NihmsHarvester harvester = newHarvester(USER, PASSWORD);
 
-        NihmsLoginException ex = assertThrows(NihmsLoginException.class, () -> harvester.harvest(1));
+        NihmsLoginException ex = assertThrows(NihmsLoginException.class, () -> harvester.harvest(1, 2));
 
         assertTrue(ex.getMessage().contains("503"));
     }
@@ -238,7 +272,7 @@ public class NihmsHarvesterTest {
         nihms.stubFor(get(urlEqualTo("/id/login/?auth_id=era")).willReturn(redirect("/login/")));
         NihmsHarvester harvester = newHarvester(USER, PASSWORD);
 
-        assertThrows(NihmsLoginException.class, () -> harvester.harvest(1));
+        assertThrows(NihmsLoginException.class, () -> harvester.harvest(1, 2));
 
         nihms.verify(0, getRequestedFor(urlPathEqualTo("/api/institution/manuscript/")));
     }
@@ -249,7 +283,7 @@ public class NihmsHarvesterTest {
             redirect("/").withHeader("Set-Cookie", "NIHMS_ID_SESSION=no-access; Path=/")));
         NihmsHarvester harvester = newHarvester(USER, PASSWORD);
 
-        IOException ex = assertThrows(IOException.class, () -> harvester.harvest(1));
+        IOException ex = assertThrows(IOException.class, () -> harvester.harvest(1, 2));
 
         assertTrue(ex.getMessage().contains("403"));
         assertEquals(0, dataDir.toFile().list().length);
@@ -262,7 +296,7 @@ public class NihmsHarvesterTest {
             .willReturn(html("<html><body>Maintenance</body></html>")));
         NihmsHarvester harvester = newHarvester(USER, PASSWORD);
 
-        assertThrows(IOException.class, () -> harvester.harvest(1));
+        assertThrows(IOException.class, () -> harvester.harvest(1, 2));
 
         assertEquals(0, dataDir.toFile().list().length);
     }
