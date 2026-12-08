@@ -50,7 +50,7 @@ public class NihmsPublication {
      * @param submissionDate Date the manuscript was submitted to NIHMS
      * @param initialApprovalDate Date of initial NIHMS approval
      * @param taggingCompleteDate Date tagging of article was complete
-     * @param articleTitle Title of publication
+     * @param articleTitle Title of publication, line breaks and repeated spaces in it are replaced by one space
      * @param daysInCurrentStatus Number of days the manuscript has had its current status
      */
     public NihmsPublication(NihmsStatus nihmsStatus, String pmid, String grantNumber, String nihmsId, String pmcId,
@@ -73,7 +73,7 @@ public class NihmsPublication {
         this.submissionDate = StringUtils.trimToNull(submissionDate);
         this.initialApprovalDate = StringUtils.trimToNull(initialApprovalDate);
         this.taggingCompleteDate = StringUtils.trimToNull(taggingCompleteDate);
-        this.articleTitle = StringUtils.trimToNull(articleTitle);
+        this.articleTitle = StringUtils.trimToNull(StringUtils.normalizeSpace(articleTitle));
         this.daysInCurrentStatus = daysInCurrentStatus;
     }
 
@@ -180,6 +180,13 @@ public class NihmsPublication {
     }
 
     /**
+     * @return true if the submitter has started the manuscript in NIHMS and has not finished submitting it
+     */
+    public boolean isNotSubmitted() {
+        return nihmsStatus == NihmsStatus.NOT_SUBMITTED;
+    }
+
+    /**
      * NIH does not flag stalled manuscripts in the institutional monitor data. A manuscript is treated as
      * stalled when NIHMS has been waiting on the submitter or reviewer for at least the given number of days.
      *
@@ -187,7 +194,8 @@ public class NihmsPublication {
      * @return true if the manuscript is stalled
      */
     public boolean isStalled(int stalledDays) {
-        return nihmsStatus == NihmsStatus.AWAITING_USER && daysInCurrentStatus >= stalledDays;
+        return (nihmsStatus == NihmsStatus.AWAITING_USER || nihmsStatus == NihmsStatus.NOT_SUBMITTED)
+            && daysInCurrentStatus >= stalledDays;
     }
 
 }

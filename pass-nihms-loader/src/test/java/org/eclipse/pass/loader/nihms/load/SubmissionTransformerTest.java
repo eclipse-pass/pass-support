@@ -264,7 +264,235 @@ public class SubmissionTransformerTest {
 
         assertEquals(SubmissionStatus.COMPLETE, dto.getSubmission().getSubmissionStatus());
         assertEquals(DepositStatus.ACCEPTED, dto.getDeposit().getDepositStatus());
+        assertTrue(dto.doUpdateDeposit());
         assertEquals(AggregatedDepositStatus.IN_PROGRESS, dto.getSubmission().getAggregatedDepositStatus());
+    }
+
+    /**
+     * Tests the scenario where the Publication is found by PMID and a Deposit made through PASS has the NIHMS ID.
+     * The status of the Deposit follows the manuscript.
+     */
+    @Test
+    public void testTransformPmidInPassUpdatesDeposit() throws Exception {
+        NihmsPublication pub = newTestPub(NihmsStatus.COMPLETE, pmid, pmcId, nihmsDate, 0);
+
+        Publication publication = newTestPublication();
+        Submission submission = newTestSubmission();
+        submission.setPublication(publication);
+        submission.setSource(Source.PASS);
+        submission.setSubmissionStatus(SubmissionStatus.COMPLETE);
+        RepositoryCopy rc = newTestRepositoryCopy(publication, CopyStatus.COMPLETE);
+        rc.setExternalIds(new ArrayList<>(List.of("NIHMS" + nihmsId, "PMC" + pmcId)));
+        Deposit deposit = newTestDeposit(submission, rc);
+
+        when(clientServiceMock.findMostRecentGrantByAwardNumber(awardNumber)).thenReturn(newTestGrant());
+        when(clientServiceMock.findPublicationByPmid(pmid)).thenReturn(publication);
+        when(clientServiceMock.findNihmsDepositbyNihmsId(nihmsId)).thenReturn(deposit);
+        when(clientServiceMock.findNihmsRepositoryCopyForPubId(publicationId)).thenReturn(rc);
+        when(clientServiceMock.findSubmissionsByPublicationAndUserId(publicationId, userId))
+                .thenReturn(List.of(submission));
+
+        SubmissionDTO dto = transformer.transform(pub);
+
+        assertEquals(DepositStatus.ACCEPTED, dto.getDeposit().getDepositStatus());
+        assertTrue(dto.doUpdateDeposit());
+        assertTrue(dto.doUpdate());
+        //nothing else changed
+        assertFalse(dto.doUpdatePublication());
+        assertFalse(dto.doUpdateRepositoryCopy());
+        assertFalse(dto.doUpdateSubmission());
+        verifyNoInteractions(pmidLookupMock);
+    }
+
+    /**
+     * A Deposit with the NIHMS ID that belongs to another Publication than the one with the PMID is left alone
+     */
+    @Test
+    public void testTransformDepositOfOtherPublicationNotUpdated() throws Exception {
+        NihmsPublication pub = newTestPub(NihmsStatus.COMPLETE, pmid, pmcId, nihmsDate, 0);
+
+        Publication publication = newTestPublication();
+        Submission submission = newTestSubmission();
+        submission.setSubmissionStatus(SubmissionStatus.COMPLETE);
+        RepositoryCopy rc = newTestRepositoryCopy(publication, CopyStatus.COMPLETE);
+        rc.setExternalIds(new ArrayList<>(List.of("NIHMS" + nihmsId, "PMC" + pmcId)));
+
+        Submission otherSubmission = new Submission("other-submission");
+        otherSubmission.setPublication(new Publication("other-publication"));
+        Deposit deposit = newTestDeposit(otherSubmission, null);
+
+        when(clientServiceMock.findMostRecentGrantByAwardNumber(awardNumber)).thenReturn(newTestGrant());
+        when(clientServiceMock.findPublicationByPmid(pmid)).thenReturn(publication);
+        when(clientServiceMock.findNihmsDepositbyNihmsId(nihmsId)).thenReturn(deposit);
+        when(clientServiceMock.findNihmsRepositoryCopyForPubId(publicationId)).thenReturn(rc);
+        when(clientServiceMock.findSubmissionsByPublicationAndUserId(publicationId, userId))
+                .thenReturn(List.of(submission));
+
+        SubmissionDTO dto = transformer.transform(pub);
+
+        assertEquals(publicationId, dto.getPublication().getId());
+        assertNull(dto.getDeposit());
+        assertEquals(DepositStatus.SUBMITTED, deposit.getDepositStatus());
+        assertFalse(dto.doUpdate());
+    }
+
+    /**
+     * A record that does not change anything in PASS does not flag anything for update, so that a file can be
+     * loaded again without writing to PASS
+     */
+    @Test
+    public void testTransformNothingChanged() throws Exception {
+        NihmsPublication pub = newTestPub(NihmsStatus.COMPLETE, pmid, pmcId, nihmsDate, 0);
+
+        Publication publication = newTestPublication();
+        Submission submission = newTestSubmission();
+        submission.setSubmissionStatus(SubmissionStatus.COMPLETE);
+        RepositoryCopy rc = newTestRepositoryCopy(publication, CopyStatus.COMPLETE);
+        rc.setExternalIds(new ArrayList<>(List.of("NIHMS" + nihmsId, "PMC" + pmcId)));
+
+        when(clientServiceMock.findMostRecentGrantByAwardNumber(awardNumber)).thenReturn(newTestGrant());
+        when(clientServiceMock.findPublicationByPmid(pmid)).thenReturn(publication);
+        when(clientServiceMock.findNihmsRepositoryCopyForPubId(publicationId)).thenReturn(rc);
+        when(clientServiceMock.findSubmissionsByPublicationAndUserId(publicationId, userId))
+                .thenReturn(List.of(submission));
+
+        SubmissionDTO dto = transformer.transform(pub);
+
+        assertEquals(submissionId, dto.getSubmission().getId());
+        assertEquals(SubmissionStatus.COMPLETE, dto.getSubmission().getSubmissionStatus());
+        assertFalse(dto.doUpdateSubmission());
+        assertFalse(dto.doUpdate());
+    }
+
+    /**
+     * The Submission is flagged for update when its status changes with the RepositoryCopy
+     */
+    @Test
+    public void testTransformSubmissionStatusChanged() throws Exception {
+        NihmsPublication pub = newTestPub(NihmsStatus.COMPLETE, pmid, pmcId, nihmsDate, 0);
+
+        Publication publication = newTestPublication();
+        Submission submission = newTestSubmission();
+        submission.setSubmissionStatus(SubmissionStatus.NEEDS_ATTENTION);
+        RepositoryCopy rc = newTestRepositoryCopy(publication, CopyStatus.STALLED);
+
+        when(clientServiceMock.findMostRecentGrantByAwardNumber(awardNumber)).thenReturn(newTestGrant());
+        when(clientServiceMock.findPublicationByPmid(pmid)).thenReturn(publication);
+        when(clientServiceMock.findNihmsRepositoryCopyForPubId(publicationId)).thenReturn(rc);
+        when(clientServiceMock.findSubmissionsByPublicationAndUserId(publicationId, userId))
+                .thenReturn(List.of(submission));
+
+        SubmissionDTO dto = transformer.transform(pub);
+
+        assertEquals(CopyStatus.COMPLETE, dto.getRepositoryCopy().getCopyStatus());
+        assertEquals(SubmissionStatus.COMPLETE, dto.getSubmission().getSubmissionStatus());
+        assertTrue(dto.doUpdateSubmission());
+    }
+
+    /**
+     * A manuscript that is not submitted to NIHMS yet and is not in PASS is skipped, nothing is created
+     */
+    @Test
+    public void testTransformNotSubmittedNotInPassSkipped() throws Exception {
+        NihmsPublication pub = newTestPub(NihmsStatus.NOT_SUBMITTED, pmid, null, null, 3);
+
+        when(clientServiceMock.findMostRecentGrantByAwardNumber(awardNumber)).thenReturn(newTestGrant());
+        when(clientServiceMock.findPublicationByPmid(pmid)).thenReturn(null);
+        when(clientServiceMock.findNihmsDepositbyNihmsId(nihmsId)).thenReturn(null);
+
+        assertThrows(NihmsRowSkippedException.class, () -> transformer.transform(pub));
+
+        verify(clientServiceMock, never()).createPublication(any());
+        verifyNoInteractions(pmidLookupMock);
+    }
+
+    /**
+     * A manuscript that is not submitted to NIHMS yet is skipped when its Publication is in PASS without a
+     * RepositoryCopy for NIHMS. No RepositoryCopy is created and the Submission of the PI is not looked at.
+     */
+    @Test
+    public void testTransformNotSubmittedNoRepoCopySkipped() throws Exception {
+        NihmsPublication pub = newTestPub(NihmsStatus.NOT_SUBMITTED, pmid, null, null, stalledDays + 5);
+
+        when(clientServiceMock.findMostRecentGrantByAwardNumber(awardNumber)).thenReturn(newTestGrant());
+        when(clientServiceMock.findPublicationByPmid(pmid)).thenReturn(newTestPublication());
+        when(clientServiceMock.findNihmsRepositoryCopyForPubId(publicationId)).thenReturn(null);
+
+        assertThrows(NihmsRowSkippedException.class, () -> transformer.transform(pub));
+
+        verify(clientServiceMock, never()).findSubmissionsByPublicationAndUserId(any(), any());
+    }
+
+    /**
+     * A manuscript that is not submitted to NIHMS yet updates the RepositoryCopy and Submission of an earlier load
+     */
+    @Test
+    public void testTransformNotSubmittedUpdatesExisting() throws Exception {
+        NihmsPublication pub = newTestPub(NihmsStatus.NOT_SUBMITTED, pmid, null, null, stalledDays + 5);
+
+        Publication publication = newTestPublication();
+        Submission submission = newTestSubmission();
+        submission.setSubmissionStatus(SubmissionStatus.SUBMITTED);
+        RepositoryCopy rc = newTestRepositoryCopy(publication, CopyStatus.ACCEPTED);
+
+        when(clientServiceMock.findMostRecentGrantByAwardNumber(awardNumber)).thenReturn(newTestGrant());
+        when(clientServiceMock.findPublicationByPmid(pmid)).thenReturn(publication);
+        when(clientServiceMock.findNihmsRepositoryCopyForPubId(publicationId)).thenReturn(rc);
+        when(clientServiceMock.findSubmissionsByPublicationAndUserId(publicationId, userId))
+                .thenReturn(List.of(submission));
+
+        SubmissionDTO dto = transformer.transform(pub);
+
+        assertEquals("rc1", dto.getRepositoryCopy().getId());
+        assertEquals(CopyStatus.STALLED, dto.getRepositoryCopy().getCopyStatus());
+        assertEquals(submissionId, dto.getSubmission().getId());
+        assertEquals(SubmissionStatus.NEEDS_ATTENTION, dto.getSubmission().getSubmissionStatus());
+        assertTrue(dto.doUpdateSubmission());
+    }
+
+    /**
+     * A manuscript that is not submitted to NIHMS yet does not create a Submission for a PI who does not have one,
+     * even when the Publication has a RepositoryCopy
+     */
+    @Test
+    public void testTransformNotSubmittedNoSubmissionSkipped() throws Exception {
+        NihmsPublication pub = newTestPub(NihmsStatus.NOT_SUBMITTED, pmid, null, null, 3);
+
+        Publication publication = newTestPublication();
+        RepositoryCopy rc = newTestRepositoryCopy(publication, CopyStatus.ACCEPTED);
+
+        when(clientServiceMock.findMostRecentGrantByAwardNumber(awardNumber)).thenReturn(newTestGrant());
+        when(clientServiceMock.findPublicationByPmid(pmid)).thenReturn(publication);
+        when(clientServiceMock.findNihmsRepositoryCopyForPubId(publicationId)).thenReturn(rc);
+        when(clientServiceMock.findSubmissionsByPublicationAndUserId(publicationId, userId)).thenReturn(List.of());
+
+        assertThrows(NihmsRowSkippedException.class, () -> transformer.transform(pub));
+    }
+
+    /**
+     * A manuscript deposited through PASS that NIHMS reports as not submitted yet does not get a RepositoryCopy
+     */
+    @Test
+    public void testTransformNotSubmittedMatchesDeposit() throws Exception {
+        NihmsPublication pub = newTestPub(NihmsStatus.NOT_SUBMITTED, null, null, null, 3);
+
+        Publication publication = newTestPublication();
+        Submission submission = newTestSubmission();
+        submission.setPublication(publication);
+        Deposit deposit = newTestDeposit(submission, null);
+
+        when(clientServiceMock.findMostRecentGrantByAwardNumber(awardNumber)).thenReturn(newTestGrant());
+        when(clientServiceMock.findNihmsDepositbyNihmsId(nihmsId)).thenReturn(deposit);
+        when(clientServiceMock.findNihmsRepositoryCopyForPubId(publicationId)).thenReturn(null);
+        when(clientServiceMock.findSubmissionsByPublicationAndUserId(publicationId, userId))
+                .thenReturn(List.of(submission));
+
+        SubmissionDTO dto = transformer.transform(pub);
+
+        assertNull(dto.getRepositoryCopy());
+        assertEquals(submissionId, dto.getSubmission().getId());
+        assertEquals(DepositStatus.SUBMITTED, dto.getDeposit().getDepositStatus());
+        assertFalse(dto.doUpdate());
     }
 
     /**
@@ -311,8 +539,10 @@ public class SubmissionTransformerTest {
         assertEquals(CopyStatus.STALLED, dto.getRepositoryCopy().getCopyStatus());
         assertTrue(dto.getRepositoryCopy().getExternalIds().contains("NIHMS" + nihmsId));
 
+        //the Deposit already has the status, only the RepositoryCopy changes
         assertEquals(DepositStatus.SUBMITTED, dto.getDeposit().getDepositStatus());
-        assertTrue(dto.doUpdateDeposit());
+        assertFalse(dto.doUpdateDeposit());
+        assertTrue(dto.doUpdateRepositoryCopy());
         assertTrue(dto.doUpdate());
     }
 

@@ -64,6 +64,8 @@ public class NihmsPublicationToSubmission {
     private static final DateTimeFormatter NIHMS_CSV_DATE_FORMAT =
         DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
 
+    private static final String NOT_SUBMITTED_MSG = "Not submitted to NIHMS yet and not in PASS";
+
     private final NihmsPassClientService clientService;
     private final PmidLookup pmidLookup;
 
@@ -96,8 +98,8 @@ public class NihmsPublicationToSubmission {
      * @return the DTO, never {@code null}
      * @throws IOException if there is a problem with the lookup of the publication, repository, submission
      * @throws NihmsRowSkippedException if the record does not apply to PASS: its grant is not in PASS, it has no
-     *                                  PMID and does not match a PASS Deposit, or it was removed from NIHMS
-     *                                  processing and is not in PASS
+     *                                  PMID and does not match a PASS Deposit, or it is not in PASS and was
+     *                                  either removed from NIHMS processing or not submitted to NIHMS yet
      */
     public SubmissionDTO transform(NihmsPublication pub) throws IOException {
         //matching grant uri is a requirement for all nihms submissions
@@ -138,30 +140,28 @@ public class NihmsPublicationToSubmission {
 
         Publication publication = nihmsPub.hasPmid() ? clientService.findPublicationByPmid(pmid) : null;
 
-        // Check for a user deposit which matches the nihms id
-        if (publication == null) {
-            Deposit deposit = clientService.findNihmsDepositbyNihmsId(nihmsPub.getRawNihmsId());
-
-            if (deposit != null) {
+        // Check for a deposit made through PASS which matches the nihms id. The status of the Deposit follows the
+        // manuscript, also when its Publication was already found by PMID
+        Deposit deposit = clientService.findNihmsDepositbyNihmsId(nihmsPub.getRawNihmsId());
+        if (deposit != null) {
+            Publication depositPublication = deposit.getSubmission().getPublication();
+            if (publication == null) {
+                publication = depositPublication;
+            }
+            if (publication.getId().equals(depositPublication.getId())) {
                 LOG.info("Deposit found for PMID {} using NIHMS ID {} lookup.", nihmsPub.getPmid(),
                     nihmsPub.getRawNihmsId());
-                submissionDTO.setUpdateDeposit(true);
                 submissionDTO.setDeposit(deposit);
-
-                switch (nihmsPub.getNihmsStatus()) {
-                    case COMPLETE:
-                        deposit.setDepositStatus(DepositStatus.ACCEPTED);
-                        break;
-                    case AWAITING_USER, IN_PROCESS:
-                        deposit.setDepositStatus(DepositStatus.SUBMITTED);
-                        break;
-                    case REMOVED:
-                        deposit.setDepositStatus(DepositStatus.REJECTED);
-                        break;
-                    default:
+                DepositStatus depositStatus = calcDepositStatus(nihmsPub.getNihmsStatus());
+                if (deposit.getDepositStatus() != depositStatus) {
+                    deposit.setDepositStatus(depositStatus);
+                    submissionDTO.setUpdateDeposit(true);
                 }
-
-                publication = deposit.getSubmission().getPublication();
+            } else {
+                LOG.warn("Deposit {} has NIHMS ID {} and belongs to Publication {}, but PMID {} of the NIHMS record "
+                    + "is the PMID of Publication {}. The Deposit was not updated, the data should be checked.",
+                    deposit.getId(), nihmsPub.getRawNihmsId(), depositPublication.getId(), pmid,
+                    publication.getId());
             }
         }
 
@@ -175,6 +175,9 @@ public class NihmsPublicationToSubmission {
 
         if (publication == null && nihmsPub.getNihmsStatus() == NihmsStatus.REMOVED) {
             throw new NihmsRowSkippedException("Removed from NIHMS processing and not in PASS");
+        }
+        if (publication == null && nihmsPub.isNotSubmitted()) {
+            throw new NihmsRowSkippedException(NOT_SUBMITTED_MSG);
         }
 
         // get missing information from Entrez, if necessary
@@ -209,6 +212,17 @@ public class NihmsPublicationToSubmission {
         }
 
         return publication;
+    }
+
+    /**
+     * The status of a Deposit made through PASS, from the status of its manuscript in NIHMS
+     */
+    private static DepositStatus calcDepositStatus(NihmsStatus nihmsStatus) {
+        return switch (nihmsStatus) {
+            case COMPLETE -> DepositStatus.ACCEPTED;
+            case REMOVED -> DepositStatus.REJECTED;
+            case NOT_SUBMITTED, AWAITING_USER, IN_PROCESS -> DepositStatus.SUBMITTED;
+        };
     }
 
     /**
@@ -253,8 +267,14 @@ public class NihmsPublicationToSubmission {
             repoCopy = clientService.findNihmsRepositoryCopyForPubId(publicationId);
         }
         if (repoCopy == null) {
-            //a manuscript removed from NIHMS processing never becomes a copy in the repository
-            if (pub.getNihmsStatus() != NihmsStatus.REMOVED) {
+            //a manuscript that is not submitted to NIHMS yet only updates what is in PASS already: the
+            // RepositoryCopy of an earlier load, or a Deposit made through PASS
+            if (pub.isNotSubmitted() && submissionDTO.getDeposit() == null) {
+                throw new NihmsRowSkippedException(NOT_SUBMITTED_MSG);
+            }
+            //a manuscript removed from NIHMS processing never becomes a copy in the repository, and one that is
+            // not submitted yet is not a copy so far
+            if (pub.getNihmsStatus() != NihmsStatus.REMOVED && !pub.isNotSubmitted()) {
                 repoCopy = initiateNewRepositoryCopy(pub, publication);
                 submissionDTO.setUpdateRepositoryCopy(true);
             }
@@ -391,6 +411,9 @@ public class NihmsPublicationToSubmission {
             if (nihmsStatus == NihmsStatus.REMOVED) {
                 throw new NihmsRowSkippedException("Removed from NIHMS processing and no Submission in PASS");
             }
+            if (pub.isNotSubmitted()) {
+                throw new NihmsRowSkippedException("Not submitted to NIHMS yet and no Submission in PASS");
+            }
             submission = initiateNewSubmission(grant, publication);
             submissionDTO.setUpdateSubmission(true);
         }
@@ -416,8 +439,11 @@ public class NihmsPublicationToSubmission {
             List<String> repoIds = repositories.stream().map(r -> r.getId()).collect(Collectors.toList());
             SubmissionStatus newStatus = calculatePostSubmissionStatus(repoIds, null,
                                                                        Arrays.asList(repoCopy));
-            submission.setSubmissionStatus(newStatus);
-            submissionDTO.setUpdateSubmission(true);
+            //only a Submission that changes is written to PASS
+            if (newStatus != submission.getSubmissionStatus()) {
+                submission.setSubmissionStatus(newStatus);
+                submissionDTO.setUpdateSubmission(true);
+            }
         }
 
         // finally, make sure grant is in the list of the chosen submission

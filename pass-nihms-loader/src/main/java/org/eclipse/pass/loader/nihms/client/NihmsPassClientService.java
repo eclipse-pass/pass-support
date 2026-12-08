@@ -19,6 +19,8 @@ import java.io.IOException;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Stream;
 
 import org.apache.commons.collections4.CollectionUtils;
@@ -117,6 +119,12 @@ public class NihmsPassClientService {
     private NihmsDepositIdCache nihmsDepositCache;
 
     /**
+     * NIHMS IDs that were looked up and are not the NIHMS ID of a Deposit. A manuscript has a record for each of
+     * its grants, so the same NIHMS ID is looked up several times.
+     */
+    private final Set<String> nihmsIdsWithoutDeposit = ConcurrentHashMap.newKeySet();
+
+    /**
      * Store NIHMS REPO ID setting
      */
     @Value("${nihmsetl.repository.id}")
@@ -146,6 +154,7 @@ public class NihmsPassClientService {
         this.nihmsRepoCopyCache.clear();
         this.grantCache.clear();
         this.nihmsDepositCache.clear();
+        this.nihmsIdsWithoutDeposit.clear();
     }
 
     /**
@@ -277,8 +286,8 @@ public class NihmsPassClientService {
             } else if (repositoryCopies.size() > 1) {
                 throw new RuntimeException(
                     String.format("There are multiple repository copies matching RepositoryId %s and PublicationId %s. "
-                                  + "This indicates a data corruption, please check the data and try again.", pubId,
-                        nihmsRepositoryId));
+                                  + "This indicates a data corruption, please check the data and try again.",
+                        nihmsRepositoryId, pubId));
             }
         }
 
@@ -399,6 +408,9 @@ public class NihmsPassClientService {
         if (nihmsId == null) {
             throw new IllegalArgumentException("nihmsId cannot be empty");
         }
+        if (nihmsIdsWithoutDeposit.contains(nihmsId)) {
+            return null;
+        }
 
         String filter = RSQL.and(
                 RSQL.equals(DEPOSIT_STATUS_REF_FLD, NIHMS_DEP_STATUS_REF_PREFIX + nihmsId),
@@ -411,6 +423,7 @@ public class NihmsPassClientService {
         List<Deposit> deposits = passClient.selectObjects(sel).getObjects();
 
         if (deposits.size() == 0) {
+            nihmsIdsWithoutDeposit.add(nihmsId);
             return null;
         }
 

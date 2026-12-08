@@ -22,7 +22,7 @@ NIHMSID,PMID,PMCID,manuscript-title,current-status,days-in-current-status,journa
 424242,42424242,,Article CD,Reviewer's Final Approval Requested,45,not used,2017-01-30 12:00:00,2017-02-09 12:00:00,2017-03-07 12:00:00,,0,P30 ZZZZZZ,,,,,
 313131,31313131,,Article DE,Reviewer's Final Approval Requested,45,not used,2017-12-07 12:00:00,2017-12-07 12:00:00,2017-12-12 12:00:00,,0,U01 AAAAAA,,,,,
 141414,14141414,1414141,Article Z,Under embargo in PMC (PMCID Assigned),45,not used,,,,,0,U01 BBBBBB|P50 CCCCCC|R01 DDDDDD,,,,,
-902020,20202020,,Article waiting on the submitter,Submitter's File(s) Requested,4,Journal of Tests,2026-10-01 01:02:03,,,,0,R01 WWWWWW,,,,,
+902020,20202020,,Article waiting on the submitter,Submitter's File(s) Requested,4,Journal of Tests,,,,,0,R01 WWWWWW,,,,,
 912121,21212121,,Article waiting on the reviewer for a long time,Reviewer's Initial Approval Requested,200,Journal of Tests,2026-03-01 01:02:03,,,,0,K23 MMMMMM|X99 ZZ999999,,,,,
 903030,,,Article without a PMID,NIHMS Submission Review and File Preparation,1,Journal of Tests,2026-11-01 01:02:03,,,,0,R01 HL153178,,,,,
 913131,,,Article removed from processing,Manuscript Removed from Processing,14,Journal of Tests,,,,,,R21 NS127076,,,,,

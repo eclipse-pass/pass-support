@@ -44,23 +44,23 @@ public class TransformAndLoadSmokeIT extends NihmsSubmissionEtlITBase {
         Path csv = Paths.get(getClass().getResource("/data/nihms_monitor_data.csv").toURI());
         nihmsTransformLoadService.transformAndLoadFile(csv);
 
-        // The file has 29 manuscripts. 25 are loaded, each with a Publication, Submission and RepositoryCopy.
-        // Not loaded: one without a PMID, one removed from processing, one that only has grants that are not in
-        // PASS, and one with a status that is not known.
+        // The file has 29 manuscripts. 24 are loaded, each with a Publication, Submission and RepositoryCopy.
+        // Not loaded: one without a PMID, one removed from processing, one that is not submitted to NIHMS yet, one
+        // that only has grants that are not in PASS, and one with a status that is not known.
         List<RepositoryCopy> repositoryCopies = passClient.selectObjects(repoCopySelector).getObjects();
-        assertEquals(25, repositoryCopies.size());
+        assertEquals(24, repositoryCopies.size());
 
         List<Publication> publications = passClient.selectObjects(publicationSelector).getObjects();
-        assertEquals(25, publications.size());
+        assertEquals(24, publications.size());
 
         List<Submission> submissions = passClient.selectObjects(submissionSelector).getObjects();
-        assertEquals(25, submissions.size());
+        assertEquals(24, submissions.size());
 
         assertEquals(7, countRepositoryCopies(repositoryCopies, CopyStatus.COMPLETE));
         // waiting on the reviewer for 45 and 200 days
         assertEquals(5, countRepositoryCopies(repositoryCopies, CopyStatus.STALLED));
         assertEquals(0, countRepositoryCopies(repositoryCopies, CopyStatus.REJECTED));
-        assertEquals(13, countRepositoryCopies(repositoryCopies, CopyStatus.IN_PROGRESS)
+        assertEquals(12, countRepositoryCopies(repositoryCopies, CopyStatus.IN_PROGRESS)
             + countRepositoryCopies(repositoryCopies, CopyStatus.ACCEPTED));
     }
 

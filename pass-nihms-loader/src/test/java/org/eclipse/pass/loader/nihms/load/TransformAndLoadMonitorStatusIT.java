@@ -16,6 +16,7 @@
 package org.eclipse.pass.loader.nihms.load;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -45,7 +46,8 @@ import org.junit.jupiter.api.Test;
 
 /**
  * Tests the NIHMS institutional monitor cases that are not a manuscript simply moving through NIHMS to PMC:
- * manuscripts that are stalled waiting on a person, removed from processing, or do not have a PMID yet.
+ * manuscripts that are stalled waiting on a person, removed from processing, not submitted yet, or do not have a
+ * PMID yet.
  */
 public class TransformAndLoadMonitorStatusIT extends NihmsSubmissionEtlITBase {
 
@@ -186,6 +188,94 @@ public class TransformAndLoadMonitorStatusIT extends NihmsSubmissionEtlITBase {
         assertEquals(0, countPublications());
     }
 
+    /**
+     * A manuscript that the submitter has not finished submitting to NIHMS is skipped when it is not in PASS
+     */
+    @Test
+    public void testNotSubmittedNotInPassSkipped() throws Exception {
+        setMockPMRecord(pmid);
+
+        assertThrows(NihmsRowSkippedException.class, () -> nihmsTransformLoadService.transformAndLoadNihmsPub(
+            newNihmsPub(NihmsStatus.NOT_SUBMITTED, pmid, null, 45)));
+
+        assertEquals(0, countPublications());
+    }
+
+    /**
+     * A manuscript that the submitter has not finished submitting to NIHMS does not get a RepositoryCopy or a
+     * Submission when its Publication is in PASS
+     */
+    @Test
+    public void testNotSubmittedPublicationInPassSkipped() throws Exception {
+        Publication publication = createPassPublication();
+        publication.setPmid(pmid);
+        passClient.updateObject(publication);
+
+        assertThrows(NihmsRowSkippedException.class, () -> nihmsTransformLoadService.transformAndLoadNihmsPub(
+            newNihmsPub(NihmsStatus.NOT_SUBMITTED, pmid, null, 45)));
+
+        assertEquals(0, countSubmissions(publication));
+        assertEquals(0, countRepositoryCopies(publication));
+    }
+
+    /**
+     * A manuscript loaded while NIHMS was processing it, that goes back to waiting for the submitter, still has
+     * its RepositoryCopy and Submission updated
+     */
+    @Test
+    public void testNotSubmittedUpdatesEarlierLoad() throws Exception {
+        setMockPMRecord(pmid);
+
+        nihmsTransformLoadService.transformAndLoadNihmsPub(
+            newNihmsPub(NihmsStatus.IN_PROCESS, pmid, DATE, 0));
+        Publication publication = findPublicationByPmid();
+        assertEquals(CopyStatus.IN_PROGRESS, findRepositoryCopy(publication).getCopyStatus());
+
+        nihmsTransformLoadService.transformAndLoadNihmsPub(
+            newNihmsPub(NihmsStatus.NOT_SUBMITTED, pmid, null, 45));
+        assertEquals(CopyStatus.STALLED, findRepositoryCopy(publication).getCopyStatus());
+        assertEquals(SubmissionStatus.NEEDS_ATTENTION, findSubmission(publication).getSubmissionStatus());
+        assertEquals(1, countSubmissions(publication));
+    }
+
+    /**
+     * A manuscript deposited through PASS whose Publication has the PMID is found by PMID, and the Deposit with
+     * its NIHMS ID is still updated
+     */
+    @Test
+    public void testPmidInPassUpdatesPassDeposit() throws Exception {
+        Publication publication = createPassPublication();
+        publication.setPmid(pmid);
+        passClient.updateObject(publication);
+        Submission submission = createPassSubmission(publication);
+        RepositoryCopy rc = createRepositoryCopy(publication, CopyStatus.IN_PROGRESS);
+        Deposit deposit = createPassDeposit(submission, rc);
+
+        NihmsPublication complete = new NihmsPublication(NihmsStatus.COMPLETE, pmid, awardNumber, rawNihmsId,
+                                                         "7654321", DATE, DATE, DATE, title, 3);
+        nihmsTransformLoadService.transformAndLoadNihmsPub(complete);
+
+        assertEquals(CopyStatus.COMPLETE, passClient.getObject(rc).getCopyStatus());
+        assertEquals(DepositStatus.ACCEPTED, passClient.getObject(deposit).getDepositStatus());
+        assertEquals(1, countPublications());
+    }
+
+    /**
+     * Loading a record again does not write a Submission that did not change
+     */
+    @Test
+    public void testReloadDoesNotUpdateSubmission() throws Exception {
+        setMockPMRecord(pmid);
+        NihmsPublication inProcess = newNihmsPub(NihmsStatus.IN_PROCESS, pmid, DATE, 0);
+
+        nihmsTransformLoadService.transformAndLoadNihmsPub(inProcess);
+        assertFalse(nihmsPublicationToSubmission.transform(inProcess).doUpdate());
+
+        Publication publication = findPublicationByPmid();
+        assertEquals(1, countSubmissions(publication));
+        assertEquals(SubmissionStatus.SUBMITTED, findSubmission(publication).getSubmissionStatus());
+    }
+
     private NihmsPublication newNihmsPub(NihmsStatus status, String pmid, String date, int daysInStatus) {
         return new NihmsPublication(status, pmid, awardNumber, rawNihmsId, null, date, date, null, title,
                                     daysInStatus);
@@ -259,6 +349,12 @@ public class TransformAndLoadMonitorStatusIT extends NihmsSubmissionEtlITBase {
 
     private long countSubmissions(Publication publication) throws IOException {
         PassClientSelector<Submission> selector = new PassClientSelector<>(Submission.class);
+        selector.setFilter(RSQL.equals("publication.id", publication.getId()));
+        return passClient.streamObjects(selector).count();
+    }
+
+    private long countRepositoryCopies(Publication publication) throws IOException {
+        PassClientSelector<RepositoryCopy> selector = new PassClientSelector<>(RepositoryCopy.class);
         selector.setFilter(RSQL.equals("publication.id", publication.getId()));
         return passClient.streamObjects(selector).count();
     }

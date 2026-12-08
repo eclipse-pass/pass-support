@@ -17,6 +17,7 @@ package org.eclipse.pass.loader.nihms.model;
 
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * Processing stage of a manuscript in NIHMS, derived from the "current-status" column of the CSV
@@ -32,7 +33,13 @@ public enum NihmsStatus {
     COMPLETE,
 
     /**
-     * NIHMS is waiting for the submitter or reviewer to act
+     * The submitter has started a manuscript in NIHMS and has not finished submitting it. NIHMS is waiting for
+     * the submitter to act, and the manuscript does not have a submission date yet.
+     */
+    NOT_SUBMITTED,
+
+    /**
+     * The manuscript was submitted and NIHMS is waiting for the submitter or reviewer to act
      */
     AWAITING_USER,
 
@@ -49,17 +56,39 @@ public enum NihmsStatus {
     private static final Map<String, NihmsStatus> CURRENT_STATUS_MAP = Map.ofEntries(
         Map.entry("available in pmc", COMPLETE),
         Map.entry("under embargo in pmc (pmcid assigned)", COMPLETE),
-        Map.entry("submitter's file(s) requested", AWAITING_USER),
-        Map.entry("submitter's initial approval or designation of reviewer requested", AWAITING_USER),
+        Map.entry("submitter's action requested prior to file upload", NOT_SUBMITTED),
+        Map.entry("submitter's file(s) requested", NOT_SUBMITTED),
+        Map.entry("submitter's initial approval or designation of reviewer requested", NOT_SUBMITTED),
         Map.entry("reviewer's initial approval requested", AWAITING_USER),
         Map.entry("reviewer's final approval requested", AWAITING_USER),
+        Map.entry("submitter's action requested following reviewer's rejection of initial submission",
+            AWAITING_USER),
+        Map.entry("reviewer's approval of the submission statement requested", AWAITING_USER),
+        Map.entry("reviewer's file(s) requested", AWAITING_USER),
         Map.entry("nihms submission review and file preparation", IN_PROCESS),
         Map.entry("nihms conversion to pmc documents", IN_PROCESS),
         Map.entry("nihms review of pmc documents", IN_PROCESS),
+        Map.entry("nihms revision of pmc documents following reviewer's rejection", IN_PROCESS),
         Map.entry("nlm verification of journal information", IN_PROCESS),
         Map.entry("pending final citation data", IN_PROCESS),
         Map.entry("sent to pmc", IN_PROCESS),
         Map.entry("manuscript removed from processing", REMOVED));
+
+    /**
+     * Values of the "current-status" column of manuscripts that are not loaded: a manuscript without a status,
+     * and a manuscript that was withdrawn from PMC
+     */
+    private static final Set<String> NOT_LOADED_STATUSES = Set.of("", "withdrawn from pmc");
+
+    /**
+     * A manuscript whose status is one of these is known to NIHMS, but is not loaded into PASS.
+     *
+     * @param currentStatus value of the "current-status" column
+     * @return true if a manuscript with the status is not loaded
+     */
+    public static boolean isNotLoaded(String currentStatus) {
+        return NOT_LOADED_STATUSES.contains(normalize(currentStatus));
+    }
 
     /**
      * Map the text of the "current-status" CSV column to a status.
@@ -69,13 +98,16 @@ public enum NihmsStatus {
      * @throws IllegalArgumentException if the text is not a known NIHMS status
      */
     public static NihmsStatus fromCurrentStatus(String currentStatus) {
-        NihmsStatus status = currentStatus == null ? null
-            : CURRENT_STATUS_MAP.get(currentStatus.trim().toLowerCase(Locale.ROOT));
+        NihmsStatus status = CURRENT_STATUS_MAP.get(normalize(currentStatus));
         if (status == null) {
             throw new IllegalArgumentException(
                 String.format("Unrecognized NIHMS current-status \"%s\"", currentStatus));
         }
         return status;
+    }
+
+    private static String normalize(String currentStatus) {
+        return currentStatus == null ? "" : currentStatus.trim().toLowerCase(Locale.ROOT);
     }
 
 }

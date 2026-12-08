@@ -143,6 +143,7 @@ public class NihmsCsvProcessor {
         }
         String nihmsId = row.get(NIHMSID_HEADER);
         String pmid = row.get(PMID_HEADER);
+        String currentStatus = row.get(STATUS_HEADER);
         String[] grantNumbers = StringUtils.split(row.get(GRANTS_HEADER), GRANT_SEPARATOR);
 
         if (grantNumbers == null || grantNumbers.length == 0) {
@@ -156,8 +157,12 @@ public class NihmsCsvProcessor {
         for (String grantNumber : grantNumbers) {
             recCount = recCount + 1;
             try {
+                if (NihmsStatus.isNotLoaded(currentStatus)) {
+                    throw new NihmsRowSkippedException(String.format(
+                        "Manuscripts with the NIHMS current-status \"%s\" are not loaded", currentStatus));
+                }
                 NihmsPublication pub = new NihmsPublication(
-                    NihmsStatus.fromCurrentStatus(row.get(STATUS_HEADER)), pmid, grantNumber, nihmsId,
+                    NihmsStatus.fromCurrentStatus(currentStatus), pmid, grantNumber, nihmsId,
                     row.get(PMCID_HEADER), row.get(SUBMISSION_DATE_HEADER), row.get(INITIAL_APPROVAL_HEADER),
                     row.get(TAGGING_COMPLETE_HEADER), row.get(TITLE_HEADER),
                     Integer.parseInt(row.get(DAYS_IN_STATUS_HEADER)));

@@ -106,6 +106,51 @@ public class NihmsCsvProcessorTest {
     }
 
     /**
+     * Check a file with all the columns of a download from the NIHMS institutional monitor: columns that are not
+     * used, a quoted title that continues on a second line, the statuses that are less common, and the statuses
+     * that are skipped
+     */
+    @Test
+    public void testReadFullExport() throws URISyntaxException {
+        NihmsCsvProcessor processor = new NihmsCsvProcessor(resource("/nihms_monitor_full_export.csv"));
+        List<NihmsPublication> pubs = new ArrayList<>();
+
+        processor.processCsv(pubs::add);
+
+        assertEquals(8, pubs.size());
+        // a manuscript withdrawn from PMC with two grants and a manuscript without a status are skipped
+        assertEquals(11, processor.getRecordCount());
+        assertEquals(0, processor.getFailCount());
+        assertEquals(3, processor.getSkipCount());
+
+        NihmsPublication pub = pubs.get(0);
+        assertEquals("A title made up to test with, in a \"full\" export", pub.getArticleTitle());
+        assertEquals("PMC9000001", pub.getPmcId());
+        assertEquals("R01 AB000001", pub.getGrantNumber());
+        assertEquals("U2C CD000002", pubs.get(1).getGrantNumber());
+        assertEquals("P30 EF000003-07", pubs.get(2).getGrantNumber());
+
+        pub = pubs.get(3);
+        assertEquals("NIHMS3000002", pub.getNihmsId());
+        assertEquals("A title that is split over two lines", pub.getArticleTitle());
+        assertEquals(NihmsStatus.NOT_SUBMITTED, pub.getNihmsStatus());
+        assertTrue(pub.isNotSubmitted());
+        assertTrue(pub.isStalled(30));
+        assertNull(pub.getSubmissionDate());
+
+        assertEquals(NihmsStatus.AWAITING_USER, pubs.get(4).getNihmsStatus());
+        assertFalse(pubs.get(4).isNotSubmitted());
+        assertFalse(pubs.get(4).hasPmid());
+        assertEquals(NihmsStatus.AWAITING_USER, pubs.get(5).getNihmsStatus());
+        assertEquals(NihmsStatus.AWAITING_USER, pubs.get(6).getNihmsStatus());
+        assertTrue(pubs.get(6).isStalled(30));
+
+        pub = pubs.get(7);
+        assertEquals(NihmsStatus.IN_PROCESS, pub.getNihmsStatus());
+        assertTrue(pub.isTaggingComplete());
+    }
+
+    /**
      * Check that a record the consumer skips or fails on is counted and the remaining records are still processed
      */
     @Test

@@ -491,6 +491,27 @@ public class NihmsPassClientServiceTest {
     }
 
     /**
+     * Test that a NIHMS ID without a Deposit is only looked up once, a manuscript has a record for each grant
+     *
+     * @throws Exception if unable to look for the deposit
+     */
+    @Test
+    public void testFindNihmsDepositByNihmsIdNoMatchLookedUpOnce() throws Exception {
+        doReturn(new PassClientResult<>(List.of(), 0))
+                .when(mockClient)
+                .selectObjects(ArgumentMatchers.<PassClientSelector<Deposit>>any());
+
+        assertNull(clientService.findNihmsDepositbyNihmsId(nihmsId));
+        assertNull(clientService.findNihmsDepositbyNihmsId(nihmsId));
+
+        verify(mockClient).selectObjects(ArgumentMatchers.<PassClientSelector<?>>any());
+
+        clientService.clearCache();
+        assertNull(clientService.findNihmsDepositbyNihmsId(nihmsId));
+        verify(mockClient, times(2)).selectObjects(ArgumentMatchers.<PassClientSelector<?>>any());
+    }
+
+    /**
      * Checks that exception thrown if too many deposit IDs are returned when finding Deposits related to a Submission
      * and Repository combination
      *
