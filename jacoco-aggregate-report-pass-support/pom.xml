@@ -55,17 +55,7 @@
         </dependency>
         <dependency>
             <groupId>org.eclipse.pass</groupId>
-            <artifactId>nihms-data-harvest</artifactId>
-            <version>${project.version}</version>
-        </dependency>
-        <dependency>
-            <groupId>org.eclipse.pass</groupId>
-            <artifactId>nihms-data-transform-load</artifactId>
-            <version>${project.version}</version>
-        </dependency>
-        <dependency>
-            <groupId>org.eclipse.pass</groupId>
-            <artifactId>nihms-etl-model</artifactId>
+            <artifactId>pass-nihms-loader</artifactId>
             <version>${project.version}</version>
         </dependency>
         <dependency>

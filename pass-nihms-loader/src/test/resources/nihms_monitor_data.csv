@@ -1,0 +1,6 @@
+NIHMSID,PMID,PMCID,manuscript-title,current-status,days-in-current-status,journal,submission-date,initial-approval-date,tagging-completion-date,final-approval-date,months-in-specified-embargo,grant-project-employee-id,article-publication-date,ship-to-pmc-date,bulk-submission-id,pubmed-date,pmc-publish-date
+678678,12345678,3453453,A title made up to test with,Available in PMC,12,Great Papers,2016-04-04 10:11:12,2016-04-05 08:00:00,2016-04-12 09:30:00,2016-04-12 17:45:00,0,A12 BC000001,2016-04-13 06:02:52,2016-04-12 20:00:00,,2016-04-01,2016-04-01
+789789,34567890,,"Another title, made up to test with",Reviewer's Final Approval Requested,45,American Made Up Journal,2017-07-06 01:02:03,2017-07-06 01:05:00,2017-07-14 12:00:00,,0,B23 DE000002|R15 LM239488,,,BULK123,2017-07-01,2017-07-01
+890890,,,A title without a PMID,Manuscript Removed from Processing,20,Journal of Tests,,,,,,C34 FG000003,,,,,
+901901,45678901,,A title with a status that is not known,Lost in the Mail,3,Journal of Tests,2018-01-02 03:04:05,,,,0,D45 HI000004,,,,,
+912912,56789012,,A title without a grant,NIHMS Conversion to PMC Documents,3,Journal of Tests,2018-01-02 03:04:05,2018-01-03 03:04:05,,,0,,,,,,
